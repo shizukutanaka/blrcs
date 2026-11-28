@@ -364,11 +364,48 @@ func TestIsBlockedIP(t *testing.T) {
 			t.Errorf("%s should be blocked", s)
 		}
 	}
-	allowed := []string{"8.8.8.8", "1.1.1.1", "203.0.113.10", "2606:4700:4700::1111"}
+	allowed := []string{"8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"}
 	for _, s := range allowed {
 		if isBlockedIP(net.ParseIP(s)) {
 			t.Errorf("%s should be allowed (public)", s)
 		}
+	}
+}
+
+// TestIsBlockedIPSpecialRanges pins representative non-public special-purpose
+// addresses and ordinary public addresses without relying on DNS.
+func TestIsBlockedIPSpecialRanges(t *testing.T) {
+	cases := []struct {
+		name    string
+		addr    string
+		blocked bool
+	}{
+		{"RFC 2544 benchmarking lower half", "198.18.0.1", true},
+		{"RFC 2544 benchmarking upper half", "198.19.255.254", true},
+		{"RFC 5737 TEST-NET-1", "192.0.2.1", true},
+		{"RFC 5737 TEST-NET-2", "198.51.100.1", true},
+		{"RFC 5737 TEST-NET-3", "203.0.113.1", true},
+		{"RFC 6890 IANA special-purpose", "192.0.0.1", true},
+		{"reserved IPv4", "240.0.0.1", true},
+		{"limited broadcast", "255.255.255.255", true},
+		{"IPv4 multicast", "224.0.0.1", true},
+		{"IPv6 multicast", "ff02::1", true},
+		{"RFC 3849 IPv6 documentation", "2001:db8::1", true},
+		{"public IPv4 DNS", "8.8.8.8", false},
+		{"public IPv4 anycast DNS", "1.1.1.1", false},
+		{"public IPv4 web host", "93.184.216.34", false},
+		{"public IPv6 web host", "2606:2800:220:1:248:1893:25c8:1946", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ip := net.ParseIP(tc.addr)
+			if ip == nil {
+				t.Fatalf("bad test address %q", tc.addr)
+			}
+			if got := isBlockedIP(ip); got != tc.blocked {
+				t.Errorf("isBlockedIP(%s) = %v, want %v", tc.addr, got, tc.blocked)
+			}
+		})
 	}
 }
 
