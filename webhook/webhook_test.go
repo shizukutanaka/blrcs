@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shizukutanaka/blrcs/internal/ssrfguard"
 	"github.com/shizukutanaka/blrcs/telemetry"
 )
 
@@ -360,13 +361,13 @@ func TestIsBlockedIP(t *testing.T) {
 		"::ffff:127.0.0.1", // IPv4-mapped loopback
 	}
 	for _, s := range blocked {
-		if !isBlockedIP(net.ParseIP(s)) {
+		if !ssrfguard.IsBlockedIP(net.ParseIP(s)) {
 			t.Errorf("%s should be blocked", s)
 		}
 	}
 	allowed := []string{"8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"}
 	for _, s := range allowed {
-		if isBlockedIP(net.ParseIP(s)) {
+		if ssrfguard.IsBlockedIP(net.ParseIP(s)) {
 			t.Errorf("%s should be allowed (public)", s)
 		}
 	}
@@ -402,8 +403,8 @@ func TestIsBlockedIPSpecialRanges(t *testing.T) {
 			if ip == nil {
 				t.Fatalf("bad test address %q", tc.addr)
 			}
-			if got := isBlockedIP(ip); got != tc.blocked {
-				t.Errorf("isBlockedIP(%s) = %v, want %v", tc.addr, got, tc.blocked)
+			if got := ssrfguard.IsBlockedIP(ip); got != tc.blocked {
+				t.Errorf("ssrfguard.IsBlockedIP(%s) = %v, want %v", tc.addr, got, tc.blocked)
 			}
 		})
 	}
