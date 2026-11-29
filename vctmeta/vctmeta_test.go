@@ -641,8 +641,19 @@ func TestIsBlockedIP(t *testing.T) {
 		{"169.254.169.254", true}, // cloud metadata service
 		{"100.64.0.1", true},      // RFC 6598 carrier-grade NAT
 		{"0.0.0.0", true},
+		{"198.18.0.1", true},      // RFC 2544 benchmarking
+		{"198.19.255.255", true},  // RFC 2544 benchmarking upper boundary
+		{"192.0.0.8", true},       // RFC 6890 IANA special-purpose
+		{"192.0.2.1", true},       // RFC 5737 TEST-NET-1
+		{"198.51.100.1", true},    // RFC 5737 TEST-NET-2
+		{"203.0.113.1", true},     // RFC 5737 TEST-NET-3
+		{"240.0.0.1", true},       // reserved IPv4
+		{"255.255.255.255", true}, // limited broadcast
+		{"224.0.0.1", true},       // IPv4 multicast
+		{"2001:db8::1", true},     // RFC 3849 IPv6 documentation
 		{"8.8.8.8", false},
 		{"1.1.1.1", false},
+		{"2001:4860:4860::8888", false}, // public IPv6 DNS
 	}
 	for _, c := range cases {
 		ip := net.ParseIP(c.ip)
