@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/shizukutanaka/blrcs/internal/ssrfguard"
 )
 
 const vctURL = "https://schema.europa.eu/dpp/sd-jwt-vc/v1"
@@ -660,8 +662,8 @@ func TestIsBlockedIP(t *testing.T) {
 		if ip == nil {
 			t.Fatalf("bad test IP %q", c.ip)
 		}
-		if got := isBlockedIP(ip); got != c.blocked {
-			t.Errorf("isBlockedIP(%s): got %v want %v", c.ip, got, c.blocked)
+		if got := ssrfguard.IsBlockedIP(ip); got != c.blocked {
+			t.Errorf("ssrfguard.IsBlockedIP(%s): got %v want %v", c.ip, got, c.blocked)
 		}
 	}
 }

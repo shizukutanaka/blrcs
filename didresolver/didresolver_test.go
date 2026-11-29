@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/shizukutanaka/blrcs/internal/ssrfguard"
 )
 
 // ============================================================================
@@ -938,8 +940,8 @@ func TestIsBlockedIP(t *testing.T) {
 		if ip == nil {
 			t.Fatalf("bad test IP %q", c.ip)
 		}
-		if got := isBlockedIP(ip); got != c.blocked {
-			t.Errorf("isBlockedIP(%s): got %v want %v", c.ip, got, c.blocked)
+		if got := ssrfguard.IsBlockedIP(ip); got != c.blocked {
+			t.Errorf("ssrfguard.IsBlockedIP(%s): got %v want %v", c.ip, got, c.blocked)
 		}
 	}
 }

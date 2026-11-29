@@ -42,6 +42,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shizukutanaka/blrcs/internal/ssrfguard"
 	"github.com/shizukutanaka/blrcs/telemetry"
 )
 
@@ -138,48 +139,6 @@ var ErrBlockedTarget = errors.New("webhook: delivery target blocked (SSRF guard)
 // ensures both sides agree on the authentication model.
 var ErrEmptySecret = errors.New("webhook: subscriber secret must not be empty")
 
-// isBlockedIP reports whether an address is one delivery must never reach: any
-// non-public range. Covers loopback, RFC 1918 private, link-local (incl. the
-// 169.254.169.254 cloud-metadata endpoint), the unspecified address, multicast,
-// and special-purpose ranges not flagged by net.IP.IsPrivate: RFC 6598
-// carrier-grade-NAT / shared space, RFC 2544 benchmarking space, RFC 5737
-// documentation space, RFC 6890 IANA special-purpose space, reserved IPv4
-// space, and RFC 3849 IPv6 documentation space.
-func isBlockedIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	if ip.IsMulticast() {
-		return true // IPv4 224.0.0.0/4 and IPv6 ff00::/8 multicast (RFC 5771 / RFC 4291)
-	}
-	if ip4 := ip.To4(); ip4 != nil {
-		if ip4[0] == 100 && ip4[1]&0xc0 == 64 {
-			return true // 100.64.0.0/10 (RFC 6598)
-		}
-		if ip4[0] == 198 && ip4[1]&0xfe == 18 {
-			return true // 198.18.0.0/15 benchmarking (RFC 2544)
-		}
-		if ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 0 {
-			return true // 192.0.0.0/24 IANA special-purpose (RFC 6890)
-		}
-		if ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 2 ||
-			ip4[0] == 198 && ip4[1] == 51 && ip4[2] == 100 ||
-			ip4[0] == 203 && ip4[1] == 0 && ip4[2] == 113 {
-			return true // RFC 5737 documentation / TEST-NET ranges
-		}
-		if ip4[0]&0xf0 == 240 {
-			return true // 240.0.0.0/4 reserved, including 255.255.255.255
-		}
-		return false
-	}
-	if ip16 := ip.To16(); ip16 != nil &&
-		ip16[0] == 0x20 && ip16[1] == 0x01 && ip16[2] == 0x0d && ip16[3] == 0xb8 {
-		return true // 2001:db8::/32 documentation (RFC 3849)
-	}
-	return false
-}
-
 // safeDialContext resolves the host once and connects only to a validated public
 // IP, so the address the policy checked is the address actually dialed (defeats
 // DNS rebinding). When AllowPrivateTargets is set it dials normally.
@@ -198,7 +157,7 @@ func (b *Bus) safeDialContext(ctx context.Context, network, addr string) (net.Co
 	}
 	var lastErr error
 	for _, ip := range ips {
-		if isBlockedIP(ip) {
+		if ssrfguard.IsBlockedIP(ip) {
 			lastErr = fmt.Errorf("%w: %s resolves to non-public %s", ErrBlockedTarget, host, ip)
 			continue
 		}
@@ -231,7 +190,7 @@ func (b *Bus) validateOutboundURL(u *url.URL) error {
 		return fmt.Errorf("%w: resolve %s: %v", ErrBlockedTarget, host, err)
 	}
 	for _, ip := range ips {
-		if isBlockedIP(ip) {
+		if ssrfguard.IsBlockedIP(ip) {
 			return fmt.Errorf("%w: %s resolves to non-public %s", ErrBlockedTarget, host, ip)
 		}
 	}
