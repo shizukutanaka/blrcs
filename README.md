@@ -127,27 +127,16 @@ directory — once per clone:
 make hooks    # git config core.hooksPath .githooks
 ```
 
-`.githooks/pre-push` then runs `make verify` whenever a push carries changes
-under `blrcs/`, and aborts the push if it fails (`git push --no-verify`
-bypasses it deliberately). It decides *whether* to run from the pushed commit
-range but verifies the working tree, so with a dirty tree those are not the same
-thing — the ordinary pre-push trade-off, erring strict.
+`.githooks/pre-push` then runs `make verify` on every push and aborts the push
+if it fails (`git push --no-verify` bypasses it deliberately). It verifies the
+working tree rather than the exact pushed commits, so with a dirty tree those
+are not the same thing — the ordinary pre-push trade-off, erring strict.
 
-**Honest note on CI:** earlier revisions of this file said "CI runs exactly this
-target". It does not — `blrcs/.github/workflows/ci.yml` is correct and ready,
-but GitHub executes workflows only from the repository-root
-`.github/workflows/` directory, and the identity maintaining this repository
-lacks the `workflows` permission needed to put it there (verified across three
-independent routes: git push, the REST contents API, and the git data API). One
-command by a maintainer activates it:
-
-```bash
-git mv blrcs/.github/workflows/ci.yml .github/workflows/blrcs-go.yml
-```
-
-Until then the pre-push hook is the only automatic execution of the gate that
-exists. Its body is the same `make verify`, so local, hook and CI runs cannot
-disagree about what passing means.
+**Honest note on CI:** CI is active — `.github/workflows/ci.yml` at the
+repository root runs `make verify` on every push and pull request. The pre-push
+hook is an optional local pre-execution of the same gate, not the only automatic
+run of it. Because hook and CI both invoke the single `make verify` target,
+local, hook and CI runs cannot disagree about what passing means.
 
 The README examples above are executable Go Examples
 (`compliance/example_test.go`) run by `go test`, so documentation that stops
