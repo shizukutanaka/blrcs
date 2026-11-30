@@ -1,0 +1,15 @@
+#!/bin/sh
+# pre-push — run the full gate before pushing.
+#
+# This is a standalone repository: every push carries changes to this repo,
+# so the hook does not inspect the pushed commit range — it always runs
+# `make verify` and aborts the push if the gate fails. Note that it verifies
+# the working tree rather than the exact pushed commits; with a dirty tree
+# those are not the same thing (the ordinary pre-push trade-off, erring
+# strict). Bypass deliberately with `git push --no-verify`.
+#
+# CI runs the same `make verify` on every push and pull request, so this
+# hook is an optional local pre-execution of the one gate, not a second
+# definition of what passing means.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec make verify

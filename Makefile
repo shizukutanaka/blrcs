@@ -135,14 +135,12 @@ precommit: fmt verify
 	@echo "precommit gate passed"
 
 # hooks — point git at the tracked hook directory so `git push` runs the gate.
-#   The workflow that would run it on every push cannot be installed: this
-#   identity lacks the GitHub `workflows` permission (verified across git push,
-#   the REST contents API and the git data API). Until a maintainer moves
-#   blrcs/.github/workflows/ci.yml to .github/workflows/, this is the only
-#   automatic execution of the gate that exists. Per clone, once.
+#   .githooks/pre-push executes `make verify` before every push and aborts the
+#   push if the gate fails. CI runs the same target on every push and pull
+#   request; the hook is an optional local pre-execution of it. Per clone, once.
 hooks:
 	@git config core.hooksPath .githooks
-	@echo "core.hooksPath = .githooks — 'git push' now runs 'make verify' when blrcs/ changed"
+	@echo "core.hooksPath = .githooks — 'git push' now runs 'make verify'"
 
 # ============================================================================
 # Performance
