@@ -272,6 +272,103 @@ func TestFromJSONValidates(t *testing.T) {
 	}
 }
 
+func TestFromJSONRejectsUnknownKeys(t *testing.T) {
+	for _, input := range []string{
+		`{"tlsModee":"strict"}`,
+		`{"unknownKey":123}`,
+	} {
+		_, err := FromJSON([]byte(input))
+		if err == nil {
+			t.Errorf("FromJSON(%s) should reject an unknown key", input)
+			continue
+		}
+		if !strings.Contains(err.Error(), "config: parse:") {
+			t.Errorf("FromJSON(%s) error should use parse wrapping: %v", input, err)
+		}
+	}
+}
+
+func TestFromJSONRejectsNull(t *testing.T) {
+	for _, input := range []string{"null", " \n\tnull\n"} {
+		if _, err := FromJSON([]byte(input)); err == nil {
+			t.Errorf("FromJSON(%q) should reject top-level null", input)
+		}
+	}
+}
+
+func TestFromJSONRejectsTrailingJSON(t *testing.T) {
+	for _, input := range []string{
+		`{"listen":":9090"} {}`,
+		`{"listen":":9090"} null`,
+	} {
+		if _, err := FromJSON([]byte(input)); err == nil {
+			t.Errorf("FromJSON(%s) should reject trailing JSON", input)
+		}
+	}
+}
+
+func TestFromJSONCompleteValidConfig(t *testing.T) {
+	cfg, err := FromJSON([]byte(`{
+		"listen": ":9443",
+		"tlsCert": "/etc/blrcs/tls.crt",
+		"tlsKey": "/etc/blrcs/tls.key",
+		"tlsMode": "strict",
+		"authTokens": {"tok-admin": "alice"},
+		"rateLimitRPS": 25,
+		"dataDir": "/var/lib/blrcs",
+		"issuerDID": "did:web:example.test",
+		"logFormat": "json",
+		"metricsPath": "/ops/metrics",
+		"dashboardPath": "/ops/dashboard",
+		"sessionTTL": 600000000000,
+		"scittEnabled": false,
+		"scittSignerDID": "did:web:signer.example.test",
+		"webhookRetries": 7
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Listen != ":9443" {
+		t.Errorf("listen: %s", cfg.Listen)
+	}
+	if cfg.TLSCert != "/etc/blrcs/tls.crt" || cfg.TLSKey != "/etc/blrcs/tls.key" {
+		t.Errorf("tls files: %q %q", cfg.TLSCert, cfg.TLSKey)
+	}
+	if cfg.TLSMode != "strict" {
+		t.Errorf("tls mode: %s", cfg.TLSMode)
+	}
+	if cfg.AuthTokens["tok-admin"] != "alice" {
+		t.Errorf("auth tokens: %v", cfg.AuthTokens)
+	}
+	if cfg.RateLimitRPS != 25 {
+		t.Errorf("rate limit: %d", cfg.RateLimitRPS)
+	}
+	if cfg.DataDir != "/var/lib/blrcs" {
+		t.Errorf("data dir: %s", cfg.DataDir)
+	}
+	if cfg.IssuerDID != "did:web:example.test" {
+		t.Errorf("issuer DID: %s", cfg.IssuerDID)
+	}
+	if cfg.LogFormat != "json" {
+		t.Errorf("log format: %s", cfg.LogFormat)
+	}
+	if cfg.MetricsPath != "/ops/metrics" || cfg.DashboardPath != "/ops/dashboard" {
+		t.Errorf("paths: %q %q", cfg.MetricsPath, cfg.DashboardPath)
+	}
+	if cfg.SessionTTL != 10*time.Minute {
+		t.Errorf("session TTL: %v", cfg.SessionTTL)
+	}
+	if cfg.SCITTEnabled {
+		t.Error("SCITT should be disabled")
+	}
+	if cfg.SCITTSignerDID != "did:web:signer.example.test" {
+		t.Errorf("SCITT signer: %s", cfg.SCITTSignerDID)
+	}
+	if cfg.WebhookRetries != 7 {
+		t.Errorf("webhook retries: %d", cfg.WebhookRetries)
+	}
+}
+
 func TestFromEnvTLSFields(t *testing.T) {
 	os.Setenv("BLRCS_TLS_CERT", "/etc/tls/cert.pem")
 	os.Setenv("BLRCS_TLS_KEY", "/etc/tls/key.pem")

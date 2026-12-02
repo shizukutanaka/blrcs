@@ -15,9 +15,11 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -159,8 +161,20 @@ func FromEnv() (*Config, error) {
 // FromJSON — JSON データから設定読込
 func FromJSON(data []byte) (*Config, error) {
 	cfg := Default()
-	if err := json.Unmarshal(data, cfg); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(cfg); err != nil {
 		return nil, fmt.Errorf("config: parse: %w", err)
+	}
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil, errors.New("config: parse: top-level null is not a valid configuration")
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return nil, fmt.Errorf("config: parse: %w", err)
+		}
+		return nil, errors.New("config: parse: unexpected trailing JSON data")
 	}
 	// Reject invalid values at load time (see FromEnv).
 	if err := cfg.Validate(); err != nil {
