@@ -82,6 +82,19 @@ func cmdIssue(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "parse claim:", err)
 		return 1
 	}
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		fmt.Fprintln(stderr, "parse claim: top-level null is not a valid claim")
+		return 1
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err != nil {
+			fmt.Fprintln(stderr, "parse claim:", err)
+		} else {
+			fmt.Fprintln(stderr, "parse claim: unexpected trailing JSON data")
+		}
+		return 1
+	}
 	priv, err := loadOrCreateKey(*keyPath, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "issuer key:", err)

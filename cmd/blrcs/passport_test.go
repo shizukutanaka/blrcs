@@ -123,6 +123,36 @@ func TestIssueRejectsUnknownClaimField(t *testing.T) {
 	}
 }
 
+func TestIssueRejectsTrailingClaimData(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		input     string
+		wantParse bool
+	}{
+		{name: "extra JSON value", input: testClaim + ` {"extra":1}`, wantParse: true},
+		{name: "garbage", input: testClaim + ` garbage`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			code := runIO([]string{"issue", "--key", filepath.Join(t.TempDir(), "k"), "-"}, strings.NewReader(tc.input), &out, &errOut)
+			if code != 1 {
+				t.Fatalf("exit %d, want 1 (stdout=%q stderr=%q)", code, out.String(), errOut.String())
+			}
+			if tc.wantParse && !strings.Contains(errOut.String(), "parse claim") {
+				t.Fatalf("stderr=%q, want parse claim", errOut.String())
+			}
+		})
+	}
+}
+
+func TestIssueRejectsNullClaim(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := runIO([]string{"issue", "--key", filepath.Join(t.TempDir(), "k"), "-"}, strings.NewReader(`null`), &out, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "parse claim") {
+		t.Fatalf("exit %d stderr=%q, want exit 1 with parse claim", code, errOut.String())
+	}
+}
+
 func TestIssueRejectsMalformedKeyFile(t *testing.T) {
 	keyPath := filepath.Join(t.TempDir(), "issuer.key")
 	if err := os.WriteFile(keyPath, []byte("not-hex\n"), 0o600); err != nil {
