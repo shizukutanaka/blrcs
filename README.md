@@ -71,8 +71,8 @@ BLRCS_DATA_DIR=/data BLRCS_ENCRYPTION_KEY=$(openssl rand -hex 32) blrcs-mcpd
 import (
     "time"
 
-    "blrcs/compliance"
-    "blrcs/types"
+    "github.com/shizukutanaka/blrcs/compliance"
+    "github.com/shizukutanaka/blrcs/types"
 )
 
 issuer, _ := compliance.NewIssuer("did:web:factory.example")
