@@ -422,6 +422,54 @@ func TestCanonicalizeJSONInvalid(t *testing.T) {
 	}
 }
 
+// TestCanonicalizeJSONRejectsTrailingData verifies fail-closed parsing: bytes
+// after the first complete JSON value must not be silently discarded.
+func TestCanonicalizeJSONRejectsTrailingData(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{"second object", `{"a":1} {"b":2}`},
+		{"trailing garbage", `{"a":1} garbage`},
+		{"second scalar", `123 456`},
+		{"second array", `[1] [2]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := CanonicalizeJSON([]byte(tc.input))
+			if !errors.Is(err, ErrJCSTrailingData) {
+				t.Fatalf("CanonicalizeJSON(%q): want ErrJCSTrailingData, got %v", tc.input, err)
+			}
+			if !strings.Contains(err.Error(), "unexpected trailing JSON data") {
+				t.Errorf("error should identify trailing JSON data, got %q", err.Error())
+			}
+		})
+	}
+}
+
+// TestCanonicalizeJSONAllowsTrailingWhitespace verifies that insignificant
+// whitespace after the JSON document remains valid RFC 8785 input.
+func TestCanonicalizeJSONAllowsTrailingWhitespace(t *testing.T) {
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{`{"a":1}   `, `{"a":1}`},
+		{"{\"a\":1}\n\t\r ", `{"a":1}`},
+		{"123\n", `123`},
+	}
+	for _, tc := range cases {
+		got, err := CanonicalizeJSON([]byte(tc.input))
+		if err != nil {
+			t.Errorf("CanonicalizeJSON(%q): %v", tc.input, err)
+			continue
+		}
+		if string(got) != tc.want {
+			t.Errorf("CanonicalizeJSON(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
 // TestCanonicalizeJSONDuplicateKey verifies that CanonicalizeJSON rejects
 // JSON objects with duplicate keys at the top level. Go's json.Decode would
 // silently keep the last value, producing a canonical form that commits to a
