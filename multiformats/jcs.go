@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
 )
@@ -17,6 +18,11 @@ var ErrJCSUnsupported = errors.New("multiformats: value not canonicalizable")
 // keys, which would make the canonical form commit to a different value than the
 // raw bytes appear to encode — breaking the JCS tamper-detection guarantee.
 var ErrJCSDuplicateKey = errors.New("multiformats: JSON object contains duplicate key")
+
+// ErrJCSTrailingData is returned when non-whitespace data follows the first
+// complete JSON value. Accepting it would silently discard bytes that may carry
+// security-relevant meaning to a non-canonicalizing verifier.
+var ErrJCSTrailingData = errors.New("multiformats: unexpected trailing JSON data")
 
 // ErrCanonicalizeDepth is returned when JSON nesting exceeds maxCanonicalizeDepth.
 // A DID document with pathological nesting (e.g. 1 million nested arrays) would
@@ -54,6 +60,13 @@ func CanonicalizeJSON(data []byte) ([]byte, error) {
 	var v any
 	if err := dec.Decode(&v); err != nil {
 		return nil, fmt.Errorf("multiformats: parse JSON: %w", err)
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrJCSTrailingData, err)
+		}
+		return nil, ErrJCSTrailingData
 	}
 	var buf bytes.Buffer
 	if err := canonicalValue(&buf, v, 0); err != nil {
