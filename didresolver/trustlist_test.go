@@ -4,7 +4,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -116,6 +118,49 @@ func TestTrustListMalformed(t *testing.T) {
 	}}
 	if _, err := SignTrustList(badHash, priv); !errors.Is(err, ErrTrustListMalformed) {
 		t.Errorf("bad keyHash: want ErrTrustListMalformed, got %v", err)
+	}
+}
+
+// TestTrustListRejectsTrailingData verifies that a signed payload carrying
+// extra data after the first JSON value is rejected — the decoder must not
+// silently discard trailing bytes (same fail-closed rule as config.FromJSON
+// and multiformats.CanonicalizeJSON). Trailing whitespace alone stays legal.
+func TestTrustListRejectsTrailingData(t *testing.T) {
+	pub, priv := mustAuthority(t)
+	tl := sampleList(t)
+
+	// signPayload re-signs an arbitrary payload byte string so the signature
+	// stays valid — trailing data needs the authority's signature anyway.
+	signPayload := func(payload []byte) string {
+		payloadB64 := base64.RawURLEncoding.EncodeToString(payload)
+		sig := ed25519.Sign(priv, []byte(payloadB64))
+		return payloadB64 + "." + base64.RawURLEncoding.EncodeToString(sig)
+	}
+	clean, err := json.Marshal(tl)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rejects := map[string][]byte{
+		"second JSON value": append(append([]byte{}, clean...), ' ', '{', '}'),
+		"trailing garbage":  append(append([]byte{}, clean...), []byte(" garbage")...),
+		"newline + object":  append(append([]byte{}, clean...), '\n', '{', '}'),
+	}
+	for name, payload := range rejects {
+		if _, err := VerifyTrustList(signPayload(payload), pub); !errors.Is(err, ErrTrustListMalformed) {
+			t.Errorf("%s: want ErrTrustListMalformed, got %v", name, err)
+		}
+	}
+
+	accepts := map[string][]byte{
+		"trailing spaces":   append(append([]byte{}, clean...), ' ', ' '),
+		"trailing newline":  append(append([]byte{}, clean...), '\n'),
+		"trailing tab+CRLF": append(append([]byte{}, clean...), '\t', '\r', '\n'),
+	}
+	for name, payload := range accepts {
+		if _, err := VerifyTrustList(signPayload(payload), pub); err != nil {
+			t.Errorf("%s: trailing whitespace must stay legal, got %v", name, err)
+		}
 	}
 }
 

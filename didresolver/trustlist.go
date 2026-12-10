@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -130,6 +131,13 @@ func VerifyTrustListAt(signed string, authorityPub ed25519.PublicKey, now time.T
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&tl); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrTrustListMalformed, err)
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrTrustListMalformed, err)
+		}
+		return nil, fmt.Errorf("%w: unexpected trailing JSON data", ErrTrustListMalformed)
 	}
 	if err := validateTrustList(&tl); err != nil {
 		return nil, err
