@@ -36,9 +36,9 @@ stdlib + ed25519 only — zero external dependencies
 ## Quick start
 
 ```bash
-go install ./cmd/blrcs/
-go install ./cmd/blrcs-mcpd/
-go install ./cmd/blrcs-demo/
+go install -ldflags "-s -w" ./cmd/blrcs/
+go install -ldflags "-s -w" ./cmd/blrcs-mcpd/
+go install -ldflags "-s -w" ./cmd/blrcs-demo/
 
 # Self-test: 16 subsystems, ~7ms
 blrcs doctor
