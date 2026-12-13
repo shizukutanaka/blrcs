@@ -1331,6 +1331,21 @@ func urlEscape(s string) string {
 // a malicious or misconfigured issuer sending unbounded data.
 const walletMaxResponseBytes = 4 << 20 // 4 MiB
 
+func decodeWalletJSON(r io.Reader, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r, walletMaxResponseBytes))
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return fmt.Errorf("unexpected trailing JSON data: %w", err)
+		}
+		return errors.New("unexpected trailing JSON data")
+	}
+	return nil
+}
+
 // WalletClient — wallet 実装向けの薄いクライアント
 type WalletClient struct {
 	HTTP    *http.Client
@@ -1371,7 +1386,7 @@ func (c *WalletClient) FetchCredentialCtx(ctx context.Context, preAuthCode strin
 		return "", fmt.Errorf("wallet: token %d: %s", resp.StatusCode, b)
 	}
 	var tr TokenResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, walletMaxResponseBytes)).Decode(&tr); err != nil {
+	if err := decodeWalletJSON(resp.Body, &tr); err != nil {
 		return "", fmt.Errorf("wallet: token decode: %w", err)
 	}
 	// credential endpoint. Format is intentionally omitted: this generic wallet
@@ -1398,7 +1413,7 @@ func (c *WalletClient) FetchCredentialCtx(ctx context.Context, preAuthCode strin
 		return "", fmt.Errorf("wallet: credential %d: %s", resp2.StatusCode, b)
 	}
 	var cr CredentialResponse
-	if err := json.NewDecoder(io.LimitReader(resp2.Body, walletMaxResponseBytes)).Decode(&cr); err != nil {
+	if err := decodeWalletJSON(resp2.Body, &cr); err != nil {
 		return "", fmt.Errorf("wallet: credential decode: %w", err)
 	}
 	return cr.Credential, nil
@@ -1421,7 +1436,7 @@ func (c *WalletClient) FetchMetadataCtx(ctx context.Context) (map[string]any, er
 	}
 	defer resp.Body.Close()
 	var out map[string]any
-	if err := json.NewDecoder(io.LimitReader(resp.Body, walletMaxResponseBytes)).Decode(&out); err != nil {
+	if err := decodeWalletJSON(resp.Body, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -1450,7 +1465,7 @@ func (c *WalletClient) FetchJWKSCtx(ctx context.Context) (ed25519.PublicKey, err
 			X   string `json:"x"`
 		} `json:"keys"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, walletMaxResponseBytes)).Decode(&jwks); err != nil {
+	if err := decodeWalletJSON(resp.Body, &jwks); err != nil {
 		return nil, err
 	}
 	for _, k := range jwks.Keys {
