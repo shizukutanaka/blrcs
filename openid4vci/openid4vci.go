@@ -19,6 +19,7 @@
 package openid4vci
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -1332,7 +1333,14 @@ func urlEscape(s string) string {
 const walletMaxResponseBytes = 4 << 20 // 4 MiB
 
 func decodeWalletJSON(r io.Reader, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r, walletMaxResponseBytes))
+	data, err := io.ReadAll(io.LimitReader(r, walletMaxResponseBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > walletMaxResponseBytes {
+		return fmt.Errorf("wallet response exceeds maximum size of %d bytes", walletMaxResponseBytes)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(v); err != nil {
 		return err
 	}
