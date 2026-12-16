@@ -828,6 +828,63 @@ func TestDefaultHTTPFetchSuccess(t *testing.T) {
 	}
 }
 
+func TestDefaultHTTPFetchResponseSizeLimit(t *testing.T) {
+	const capBytes = 64 * 1024
+
+	serveBody := func(t *testing.T, body []byte) *httptest.Server {
+		t.Helper()
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(body)
+		}))
+		t.Cleanup(ts.Close)
+		return ts
+	}
+
+	t.Run("over cap JSONL ending exactly at line boundary", func(t *testing.T) {
+		// The first JSONL record ends with its newline at byte 64KiB exactly, so
+		// silent truncation would leave a syntactically complete JSONL prefix.
+		prefix := []byte(`{"pad":"`)
+		suffix := []byte("\"}\n")
+		firstLine := append(prefix, bytes.Repeat([]byte("A"), capBytes-len(prefix)-len(suffix))...)
+		firstLine = append(firstLine, suffix...)
+		if len(firstLine) != capBytes || firstLine[len(firstLine)-1] != '\n' {
+			t.Fatalf("test setup: first line length %d, want %d ending in newline", len(firstLine), capBytes)
+		}
+		body := append(append([]byte{}, firstLine...), []byte("{\"next\":true}\n")...)
+
+		_, err := fetchWithClient(context.Background(), serveBody(t, body).URL+"/did.jsonl", testFetchClient())
+		if err == nil {
+			t.Fatal("over-cap response should return an error instead of silently truncating")
+		}
+		if !bytes.Contains([]byte(err.Error()), []byte("65536")) {
+			t.Errorf("error should state the 65536-byte limit, got %v", err)
+		}
+	})
+
+	t.Run("exactly cap is accepted", func(t *testing.T) {
+		body := bytes.Repeat([]byte("A"), capBytes)
+		got, err := fetchWithClient(context.Background(), serveBody(t, body).URL+"/did.json", testFetchClient())
+		if err != nil {
+			t.Fatalf("cap-sized response should be accepted: %v", err)
+		}
+		if !bytes.Equal(got, body) {
+			t.Errorf("cap-sized response mismatch: got %d bytes, want %d", len(got), len(body))
+		}
+	})
+
+	t.Run("below cap remains accepted", func(t *testing.T) {
+		body := bytes.Repeat([]byte("B"), capBytes-1)
+		got, err := fetchWithClient(context.Background(), serveBody(t, body).URL+"/did.json", testFetchClient())
+		if err != nil {
+			t.Fatalf("below-cap response should be accepted: %v", err)
+		}
+		if !bytes.Equal(got, body) {
+			t.Errorf("below-cap response mismatch: got %d bytes, want %d", len(got), len(body))
+		}
+	})
+}
+
 func TestDefaultHTTPFetchBadURL(t *testing.T) {
 	_, err := defaultHTTPFetch(context.Background(), "://not-a-valid-url")
 	if err == nil {
