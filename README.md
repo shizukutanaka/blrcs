@@ -6,7 +6,7 @@
 
 ```
 stdlib + ed25519 only — zero external dependencies
-1900+ tests · 53 packages · ~25,000 LoC implementation · 21 fuzz targets
+1900+ tests · 44 packages · ~29,900 LoC implementation · 21 fuzz targets
 ```
 
 ## Status

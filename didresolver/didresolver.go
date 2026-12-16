@@ -663,6 +663,12 @@ func defaultHTTPFetch(ctx context.Context, url string) ([]byte, error) {
 	return fetchWithClient(ctx, url, defaultClient)
 }
 
+// maxDIDResponseBytes caps DID document/log response bodies. did:webvh logs
+// can contain many entries, but 64 KiB is the established design limit; reading
+// one extra byte lets fetchWithClient distinguish exactly-at-cap responses from
+// truncation instead of silently accepting a valid-looking prefix.
+const maxDIDResponseBytes = 64 * 1024 // 64 KiB
+
 // fetchWithClient is defaultHTTPFetch's implementation, parameterized on the
 // *http.Client so tests can exercise the request/redirect/body-limit
 // mechanics against a real (loopback) httptest.Server using a client that
@@ -683,7 +689,14 @@ func fetchWithClient(ctx context.Context, url string, client *http.Client) ([]by
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDIDResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxDIDResponseBytes {
+		return nil, fmt.Errorf("didresolver: response body exceeds maximum size of %d bytes", maxDIDResponseBytes)
+	}
+	return body, nil
 }
 
 // ============================================================================
