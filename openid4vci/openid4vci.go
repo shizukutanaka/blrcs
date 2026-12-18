@@ -1476,10 +1476,20 @@ func (c *WalletClient) FetchJWKSCtx(ctx context.Context) (ed25519.PublicKey, err
 	if err := decodeWalletJSON(resp.Body, &jwks); err != nil {
 		return nil, err
 	}
+	sawEd25519 := false
 	for _, k := range jwks.Keys {
-		if k.Kty == "OKP" && k.Crv == "Ed25519" {
-			return base64.RawURLEncoding.DecodeString(k.X)
+		if k.Kty != "OKP" || k.Crv != "Ed25519" {
+			continue
 		}
+		sawEd25519 = true
+		key, err := base64.RawURLEncoding.DecodeString(k.X)
+		if err != nil || len(key) != ed25519.PublicKeySize {
+			continue
+		}
+		return key, nil
+	}
+	if sawEd25519 {
+		return nil, errors.New("wallet: no valid Ed25519 key in JWKS (all Ed25519 entries were undecodable or not 32 bytes)")
 	}
 	return nil, errors.New("wallet: no Ed25519 key in JWKS")
 }
