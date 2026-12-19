@@ -50,11 +50,30 @@ func didKey(pub ed25519.PublicKey) string {
 	return "did:key:" + multiformats.EncodeEd25519Multikey(pub)
 }
 
+// maxInputDocumentBytes caps one claim/credential JSON document read by the CLI.
+// Passport payloads are typically under 64 KiB; 1 MiB matches the OpenID4VCI
+// credential-endpoint and SCITT statement-payload limits while leaving generous
+// headroom for signatures and JSON-LD context.
+const maxInputDocumentBytes = 1 << 20 // 1 MiB
+
 func readInput(name string, stdin io.Reader) ([]byte, error) {
-	if name == "-" {
-		return io.ReadAll(stdin)
+	r := stdin
+	if name != "-" {
+		f, err := os.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		r = f
 	}
-	return os.ReadFile(name)
+	data, err := io.ReadAll(io.LimitReader(r, maxInputDocumentBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxInputDocumentBytes {
+		return nil, fmt.Errorf("input exceeds maximum size of %d bytes", maxInputDocumentBytes)
+	}
+	return data, nil
 }
 
 func cmdIssue(args []string, stdin io.Reader, stdout, stderr io.Writer) int {

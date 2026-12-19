@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -84,7 +85,7 @@ func TestIssueReusesExistingKey(t *testing.T) {
 
 func TestVerifyRejectsTamperedCredential(t *testing.T) {
 	credJSON := issueForTest(t, filepath.Join(t.TempDir(), "issuer.key"))
-	tampered := bytes.Replace(credJSON, []byte(`48.5`), []byte(`1.5`), 1)
+	tampered := bytes.Replace(credJSON, []byte(`"carbonKgCO2e": 48.5`), []byte(`"carbonKgCO2e": 1.5`), 1)
 	if bytes.Equal(tampered, credJSON) {
 		t.Fatal("tamper did not change the credential")
 	}
@@ -196,5 +197,98 @@ func TestIssueVerifyUsage(t *testing.T) {
 		if code := runIO(args, strings.NewReader(""), &out, &errOut); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
+	}
+}
+
+var errReadPastCap = errors.New("test reader read past cap")
+
+type failAfterCapReader struct {
+	remaining int
+}
+
+func (r *failAfterCapReader) Read(p []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, errReadPastCap
+	}
+	if len(p) > r.remaining {
+		p = p[:r.remaining]
+	}
+	for i := range p {
+		p[i] = ' '
+	}
+	r.remaining -= len(p)
+	return len(p), nil
+}
+
+func paddedObjectAtCapOffset(offset int) string {
+	first := `{}`
+	return first + strings.Repeat(" ", maxInputDocumentBytes-len(first)+offset)
+}
+
+func TestReadInputNormalSize(t *testing.T) {
+	got, err := readInput("-", strings.NewReader(testClaim))
+	if err != nil {
+		t.Fatalf("normal stdin input should be accepted: %v", err)
+	}
+	if string(got) != testClaim {
+		t.Fatalf("readInput changed normal input: got %q", string(got))
+	}
+}
+
+func TestReadInputAcceptsExactlyAtCap(t *testing.T) {
+	input := paddedObjectAtCapOffset(0)
+	if len(input) != maxInputDocumentBytes {
+		t.Fatalf("test input should be exactly at cap: got %d, want %d", len(input), maxInputDocumentBytes)
+	}
+	got, err := readInput("-", strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("input exactly at cap should be accepted: %v", err)
+	}
+	if len(got) != maxInputDocumentBytes {
+		t.Fatalf("read length = %d, want %d", len(got), maxInputDocumentBytes)
+	}
+}
+
+func TestReadInputRejectsOneByteOverCap(t *testing.T) {
+	reader := &failAfterCapReader{remaining: maxInputDocumentBytes + 1}
+	_, err := readInput("-", reader)
+	if err == nil {
+		t.Fatal("stdin input one byte over cap should be rejected")
+	}
+	if errors.Is(err, errReadPastCap) {
+		t.Fatal("reader was asked for bytes beyond the cap; the cap must stop the read")
+	}
+	if !strings.Contains(err.Error(), "exceeds maximum size") {
+		t.Fatalf("error should state the size limit reason, got %q", err.Error())
+	}
+}
+
+func TestReadInputRejectsOversizedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oversized.json")
+	input := paddedObjectAtCapOffset(1)
+	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := readInput(path, strings.NewReader(""))
+	if err == nil {
+		t.Fatal("file input one byte over cap should be rejected")
+	}
+	if !strings.Contains(err.Error(), "exceeds maximum size") {
+		t.Fatalf("error should state the size limit reason, got %q", err.Error())
+	}
+}
+
+func TestVerifyOversizedStdinSurfacesSizeReason(t *testing.T) {
+	input := paddedObjectAtCapOffset(1)
+	var out, errOut bytes.Buffer
+	code := runIO([]string{"verify", "-"}, strings.NewReader(input), &out, &errOut)
+	if code != 1 {
+		t.Fatalf("oversized credential input: exit %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "read credential: input exceeds maximum size") {
+		t.Fatalf("stderr should surface the size limit reason, got %q", errOut.String())
+	}
+	if out.Len() != 0 {
+		t.Fatalf("stdout should stay empty, got %q", out.String())
 	}
 }
