@@ -236,3 +236,32 @@ func TestCheckRevokedTokenNilVC(t *testing.T) {
 		t.Errorf("nil status: want (false,nil), got (%v,%v)", revoked, err)
 	}
 }
+
+// TestExtractStatusRejectsInvalidIdx — idx is defined as a non-negative
+// integer bit position. A fractional, negative, or out-of-range JSON number
+// must not be coerced by int(): 1.5 would silently inspect bit 1, -1 is
+// meaningless, and an overflowing conversion can alias another index.
+func TestExtractStatusRejectsInvalidIdx(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		idx  any
+	}{
+		{"fractional", 1.5},
+		{"negative", float64(-1)},
+		{"out of range", 1e300},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := map[string]any{
+				"status": map[string]any{
+					"status_list": map[string]any{
+						"uri": "https://issuer.example/status/1",
+						"idx": tc.idx,
+					},
+				},
+			}
+			if got := extractStatus(payload); got != nil {
+				t.Fatalf("invalid idx %#v: want no status ref, got %+v", tc.idx, got)
+			}
+		})
+	}
+}

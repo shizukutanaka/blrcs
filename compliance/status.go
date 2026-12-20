@@ -2,6 +2,8 @@ package compliance
 
 import (
 	"crypto/ed25519"
+	"math"
+	"strconv"
 
 	"github.com/shizukutanaka/blrcs/revocation"
 )
@@ -45,6 +47,12 @@ func extractStatus(payload map[string]any) *StatusRef {
 	uri, _ := sl["uri"].(string)
 	idxF, ok := sl["idx"].(float64) // JSON 数値は float64
 	if uri == "" || !ok {
+		return nil
+	}
+	// idx は非負整数の bit position。int() でそのまま変換すると 1.5 が 1 に
+	// 切り捨てられ、別 credential の status bit を検査してしまう。int の表現
+	// 範囲に入らない値も変換後の値が実装上の桁あふれで別 index になり得る。
+	if idxF < 0 || math.Trunc(idxF) != idxF || idxF >= math.Ldexp(1, strconv.IntSize-1) {
 		return nil
 	}
 	return &StatusRef{URI: uri, Index: int(idxF)}

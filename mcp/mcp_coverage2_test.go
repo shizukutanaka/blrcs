@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shizukutanaka/blrcs/revocation"
 	"github.com/shizukutanaka/blrcs/storage"
 )
 
@@ -344,5 +345,45 @@ func TestToolVerifyPassportBadCredJSON(t *testing.T) {
 	})
 	if !strings.Contains(resp, "isError") {
 		t.Errorf("bad cred json: %s", resp)
+	}
+}
+
+// ============================================================================
+// initRevocation — persisted list/index consistency
+// ============================================================================
+
+func TestInitRevocationRejectsListWithoutIndex(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	defer store.Close()
+	list := revocation.NewBitstringStatusList(revocation.PurposeRevocation, revocation.MinBitstringSize)
+	if err := list.SetStatus(0, true); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := list.EncodedList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveBlob(revocationListBlobName, []byte(encoded)); err != nil {
+		t.Fatal(err)
+	}
+
+	// A revoked bit proves the list belongs to previously-allocated credentials.
+	// Without the next-index blob, restarting at zero would allocate bit 0 to a
+	// new credential and alias its revocation state to the old one.
+	if err := (&Server{}).initRevocation(store); err == nil {
+		t.Fatal("revocation list without its next-index blob must fail startup")
+	}
+}
+
+func TestInitRevocationAcceptsIndexWithoutList(t *testing.T) {
+	store := storage.NewMemoryStorage()
+	defer store.Close()
+	if err := store.SaveBlob(revocationIndexBlobName, []byte("3")); err != nil {
+		t.Fatal(err)
+	}
+	// Index-only is a valid ordinary state: indexes are persisted at issuance,
+	// while the all-zero list is first persisted only when something is revoked.
+	if err := (&Server{}).initRevocation(store); err != nil {
+		t.Fatalf("index-only restore should be accepted: %v", err)
 	}
 }

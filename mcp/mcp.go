@@ -316,6 +316,7 @@ func (s *Server) initRevocation(store storage.Storage) error {
 		return nil
 	}
 	s.revocationStore = bs
+	listPresent := false
 	switch encoded, err := bs.LoadBlob(revocationListBlobName); {
 	case err == nil:
 		list, derr := revocation.DecodeBitstringStatusList(revocation.PurposeRevocation, string(encoded))
@@ -323,11 +324,13 @@ func (s *Server) initRevocation(store storage.Storage) error {
 			return fmt.Errorf("mcp: restore revocation list: %w", derr)
 		}
 		s.revocationList = list
+		listPresent = true
 	case errors.Is(err, storage.ErrNotFound):
 		// no prior state — fresh list is correct
 	default:
 		return fmt.Errorf("mcp: load revocation list: %w", err)
 	}
+	indexPresent := false
 	switch idxBytes, err := bs.LoadBlob(revocationIndexBlobName); {
 	case err == nil:
 		n, perr := strconv.ParseUint(string(idxBytes), 10, 64)
@@ -335,10 +338,20 @@ func (s *Server) initRevocation(store storage.Storage) error {
 			return fmt.Errorf("mcp: restore revocation index: %w", perr)
 		}
 		s.nextStatusIndex = n
+		indexPresent = true
 	case errors.Is(err, storage.ErrNotFound):
 		// no prior state — start at 0
 	default:
 		return fmt.Errorf("mcp: load revocation index: %w", err)
+	}
+	// A persisted list without the allocation counter is not a safe restorable
+	// state: the bits alone do not show which unrevoked indexes were already
+	// issued, so restarting the counter at zero can alias a new credential onto
+	// an old credential's revocation bit. Index-only is different and valid —
+	// indexes are persisted at issuance while the all-zero list is first written
+	// when something is revoked.
+	if listPresent && !indexPresent {
+		return errors.New("mcp: revocation list exists without revocation index; refusing unsafe restore")
 	}
 	return nil
 }
