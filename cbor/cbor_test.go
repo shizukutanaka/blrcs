@@ -403,6 +403,25 @@ func TestIntMapHelpers(t *testing.T) {
 	}
 }
 
+// TestIntMapDropsUnrepresentableUintKey — CBOR major type 0 can carry uint64
+// values above math.MaxInt. Converting one blindly to int reinterprets the bits
+// as a negative label (2^64-8 becomes -8), colliding with the distinct negative
+// integer -8 and silently overwriting one of the two entries. IntMap cannot
+// represent the out-of-range positive label in map[int]any, so it must drop it
+// rather than alias it.
+func TestIntMapDropsUnrepresentableUintKey(t *testing.T) {
+	if uint64(int(^uint(0)>>1)) != uint64(1<<63-1) {
+		t.Skip("test vector assumes a 64-bit int")
+	}
+	raw := map[any]any{
+		uint64(^uint64(0) - 7): "positive label 2^64-8",
+	}
+	m := IntMap(raw)
+	if len(m) != 0 {
+		t.Fatalf("out-of-range positive key must be dropped, got %#v", m)
+	}
+}
+
 // ============================================================================
 // Deterministic encoding
 // ============================================================================

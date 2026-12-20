@@ -545,15 +545,23 @@ func hashableKey(k any) bool {
 }
 
 // IntMap converts the int/uint64-keyed entries of a decoded map[any]any into
-// a map[int]any. Non-integer keys are silently dropped.
+// a map[int]any. Non-integer keys, and integers outside the host int range, are
+// silently dropped. Dropping an unrepresentable integer is lossy but explicit
+// in this helper's contract; converting it would be worse because the truncated
+// or sign-reinterpreted bits can alias a different CBOR integer (for example
+// uint64 2^64-8 would become -8 on a 64-bit host).
 func IntMap(raw map[any]any) map[int]any {
 	out := make(map[int]any, len(raw))
 	for k, v := range raw {
 		switch ki := k.(type) {
 		case uint64:
-			out[int(ki)] = v
+			if ki <= uint64(math.MaxInt) {
+				out[int(ki)] = v
+			}
 		case int64:
-			out[int(ki)] = v
+			if ki >= int64(math.MinInt) && ki <= int64(math.MaxInt) {
+				out[int(ki)] = v
+			}
 		}
 	}
 	return out
