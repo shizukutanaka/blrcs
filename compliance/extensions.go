@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -596,10 +597,12 @@ func containsString(list []string, s string) bool {
 // numericDateClaim extracts an RFC 7519 NumericDate claim (iat/exp/nbf) from a
 // decoded JWT payload. It returns:
 //   - (0, false, nil)               when the claim is absent — caller skips it,
-//   - (int64(v), true, nil)         when present as a JSON number,
-//   - (0, false, ErrSDJWTMalformed) when present but the wrong JSON type.
+//   - (int64(v), true, nil)         when present as a finite integral JSON
+//     number in the int64 range,
+//   - (0, false, ErrSDJWTMalformed) when present but the wrong JSON type, or
+//     not exactly representable as an int64.
 //
-// The last case MUST be an error: silently ignoring a present-but-malformed
+// The malformed cases MUST be an error: silently ignoring a present-but-malformed
 // time claim is a fail-open (e.g. a string "exp" would disable expiry
 // enforcement). json.Unmarshal always decodes a conformant NumericDate as
 // float64, so a non-float64 value is genuinely non-conformant.
@@ -612,7 +615,19 @@ func numericDateClaim(payload map[string]any, key string) (int64, bool, error) {
 	if !ok {
 		return 0, false, ErrSDJWTMalformed
 	}
-	return int64(f), true, nil
+	v, ok := numericDateInt64(f)
+	if !ok {
+		return 0, false, ErrSDJWTMalformed
+	}
+	return v, true, nil
+}
+
+func numericDateInt64(f float64) (int64, bool) {
+	const int64ExclusiveBound = 9223372036854775808.0
+	if math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f || f < -int64ExclusiveBound || f >= int64ExclusiveBound {
+		return 0, false
+	}
+	return int64(f), true
 }
 
 // extractHolderKey — cnf.jwk (OKP/Ed25519) から holder 公開鍵を復元 (無ければ nil)。
@@ -771,7 +786,10 @@ func verifyKBJWT(kb, presentation string, holderPub ed25519.PublicKey, holderP25
 	if !ok {
 		return ErrKeyBindingInvalid
 	}
-	iat := int64(iatRaw)
+	iat, ok := numericDateInt64(iatRaw)
+	if !ok {
+		return ErrKeyBindingInvalid
+	}
 	if iat > now.Add(leeway).Unix() {
 		return ErrKeyBindingInvalid
 	}
